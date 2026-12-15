@@ -41,7 +41,7 @@ jobs:
           docker build --pull -t budget:ci .
           docker run --name budget-test -d --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 budget:ci
           trap 'docker rm -f budget-test' EXIT
-          scripts/smoke.sh
+          scripts/smoke.sh || { docker logs budget-test; exit 1; }
           docker save budget:ci -o image.tar
           scan() { docker run --rm -v "$PWD:/work:ro" aquasec/trivy:latest image --input /work/image.tar "$@"; }
           scan --format cyclonedx > reports/sbom.json
