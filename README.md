@@ -45,7 +45,7 @@ flowchart TD
   H -->|Failed verification on upgrade| J[Previous revision]
 ```
 
-The verification job has read access. A separate publishing job obtains temporary AWS credentials and loads the scanned image artifact. The infrastructure grants that role ECR access and no cluster deployment rights. An operator runs the deployment from an allowed address. This separation keeps the cluster API off unrestricted runner networks. See [the runbook](RUNBOOK.md) for setup, incident response and cleanup.
+The verification job has read access. A separate publishing job obtains temporary AWS credentials and loads the scanned image artifact. The infrastructure grants that role ECR access and no cluster deployment rights. An operator runs the deployment from an allowed VPC-connected host. This separation keeps the cluster API off unrestricted runner networks. See [the runbook](RUNBOOK.md) for setup, incident response and cleanup.
 
 ## Portfolio demonstration
 
@@ -56,4 +56,4 @@ The verification job has read access. A separate publishing job obtains temporar
 
 ## Scope
 
-This is a portfolio implementation. Before production, validate all cloud resources in a sandbox, move state into locked encrypted remote storage, pin scanner and base images by reviewed digest, add signed provenance and admission verification, and configure on-call routing. Use separate accounts for staging and production. A single NAT gateway saves lab cost but creates an availability dependency. Add identity, TLS and rate limits before exposing the API outside the cluster.
+This is a portfolio implementation. Before production, validate all cloud resources in a sandbox, move state into locked encrypted remote storage, pin scanner and base images by reviewed digest, add signed provenance and admission verification, and configure on-call routing. Use separate accounts for staging and production. The isolated VPC needs a private administration path and mirrored third-party images. Add identity, TLS and rate limits before exposing the API outside the cluster.

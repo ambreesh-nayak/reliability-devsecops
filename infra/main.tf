@@ -12,7 +12,7 @@ variable "operator_cidr" {
   type = string
   validation {
     condition     = can(cidrnetmask(var.operator_cidr)) && endswith(var.operator_cidr, "/32")
-    error_message = "Supply the operator's public IPv4 address with /32."
+    error_message = "Supply the operator's VPC-connected private IPv4 address with /32."
   }
 }
 
@@ -35,9 +35,9 @@ module "network" {
   cidr            = "10.42.0.0/16"
   azs             = ["ap-south-1a", "ap-south-1b"]
   private_subnets = ["10.42.0.0/24", "10.42.1.0/24"]
-  public_subnets  = ["10.42.10.0/24", "10.42.11.0/24"]
-  enable_nat_gateway   = true
-  single_nat_gateway   = true
+  public_subnets  = []
+  enable_nat_gateway   = false
+  enable_dns_support   = true
   enable_dns_hostnames = true
 }
 
@@ -49,8 +49,52 @@ module "eks" {
   vpc_id                                   = module.network.vpc_id
   subnet_ids                               = module.network.private_subnets
   endpoint_private_access                  = true
-  endpoint_public_access                   = true
-  endpoint_public_access_cidrs             = [var.operator_cidr]
+  endpoint_public_access                   = false
+  node_security_group_enable_recommended_rules = false
+  security_group_additional_rules = {
+    operator = {
+      description = "Private administration host"
+      type        = "ingress"
+      protocol    = "tcp"
+      from_port   = 443
+      to_port     = 443
+      cidr_blocks = [var.operator_cidr]
+    }
+  }
+  node_security_group_additional_rules = {
+    internal = {
+      description = "Pod and node traffic"
+      type        = "ingress"
+      protocol    = "-1"
+      from_port   = 0
+      to_port     = 0
+      self        = true
+    }
+    webhooks = {
+      description                   = "Control plane webhooks"
+      type                          = "ingress"
+      protocol                      = "tcp"
+      from_port                     = 443
+      to_port                       = 9443
+      source_cluster_security_group = true
+    }
+    private = {
+      description = "VPC traffic including private API endpoints"
+      type        = "egress"
+      protocol    = "-1"
+      from_port   = 0
+      to_port     = 0
+      cidr_blocks = ["10.42.0.0/16"]
+    }
+    layers = {
+      description     = "ECR image layers via S3"
+      type            = "egress"
+      protocol        = "tcp"
+      from_port       = 443
+      to_port         = 443
+      prefix_list_ids = [aws_vpc_endpoint.s3.prefix_list_id]
+    }
+  }
   enable_cluster_creator_admin_permissions = true
   addons = {
     coredns    = {}
@@ -68,7 +112,7 @@ module "eks" {
       max_size       = 4
     }
   }
-  depends_on = [module.network]
+  depends_on = [module.network, aws_vpc_endpoint.services]
 }
 
 resource "aws_ecr_repository" "api" {
@@ -132,4 +176,36 @@ variable "repository_id" {
     condition     = can(regex("^[0-9]+$", var.repository_id))
     error_message = "Use the GitHub numeric repository ID."
   }
+}
+
+resource "aws_vpc_endpoint" "s3" {
+  vpc_id          = module.network.vpc_id
+  service_name    = "com.amazonaws.ap-south-1.s3"
+  route_table_ids = module.network.private_route_table_ids
+}
+
+resource "aws_security_group" "endpoints" {
+  name        = "budget-private-services"
+  description = "HTTPS from the budget VPC"
+  vpc_id      = module.network.vpc_id
+  ingress {
+    description = "Private AWS API clients"
+    protocol    = "tcp"
+    from_port   = 443
+    to_port     = 443
+    cidr_blocks = ["10.42.0.0/16"]
+  }
+}
+
+resource "aws_vpc_endpoint" "services" {
+  for_each = toset([
+    "ecr.api", "ecr.dkr", "ec2", "sts", "eks", "eks-auth",
+    "logs", "ssm", "ssmmessages", "autoscaling"
+  ])
+  vpc_id              = module.network.vpc_id
+  service_name        = "com.amazonaws.ap-south-1.${each.key}"
+  vpc_endpoint_type   = "Interface"
+  private_dns_enabled = true
+  subnet_ids          = module.network.private_subnets
+  security_group_ids  = [aws_security_group.endpoints.id]
 }

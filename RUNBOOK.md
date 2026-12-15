@@ -6,7 +6,7 @@ Require review and the verify check on main wherever the GitHub plan supports it
 
 ## 2. Prepare the AWS sandbox
 
-EKS, EC2, NAT, storage, logging and network traffic incur charges. Use a dedicated AWS account with a budget alert. Install Terraform 1.10+, AWS CLI v2, kubectl compatible with 1.35, Helm and GitHub CLI. Sign in to AWS with a short-lived operator session. The Terraform caller becomes the cluster administrator. Keep the same identity for deployment.
+EKS, EC2, interface endpoints, storage, logging and network traffic incur charges. Use a dedicated AWS account with a budget alert. Install Terraform 1.10+, AWS CLI v2, kubectl compatible with 1.35, Helm and GitHub CLI. Sign in to AWS with a short-lived operator session. The Terraform caller becomes the cluster administrator. Keep the same identity for deployment.
 
 Configure the AWS IAM OIDC provider for https://token.actions.githubusercontent.com with audience sts.amazonaws.com once per account. Verify the [GitHub subject format](https://docs.github.com/en/actions/reference/security/oidc) for this repository. Trust is scoped to owner ambreesh-nayak, its numeric ID, this repository ID and main. For a fork or customized subject change the exact trust string before applying. Avoid wildcards.
 
@@ -15,7 +15,7 @@ aws sts get-caller-identity
 export TF_VAR_repository_id=$(gh api repos/ambreesh-nayak/reliability-devsecops --jq .id)
 account=$(aws sts get-caller-identity --query Account --output text)
 export TF_VAR_github_provider_arn="arn:aws:iam::$account:oidc-provider/token.actions.githubusercontent.com"
-read -rp 'Your public IPv4 address with /32 suffix: ' TF_VAR_operator_cidr
+read -rp 'Your private operator IPv4 address with /32 suffix: ' TF_VAR_operator_cidr
 export TF_VAR_operator_cidr
 terraform -chdir=infra init
 terraform -chdir=infra validate
@@ -33,6 +33,8 @@ gh variable set ECR_REPOSITORY --body "$(terraform -chdir=infra output -raw repo
 
 ## 3. Publish and deploy
 
+The VPC has no Internet gateway route for workers. Use a corporate private connection or an operator instance in the VPC with AWS Systems Manager access. Provide routing and DNS resolution for the private EKS endpoint. Use the private source /32 seen by the API. The operator host and connectivity are prerequisites outside this stack. The cluster creator needs to be accessible from that host via a short-lived role session. Confirm kubectl access before deploying.
+
 From GitHub Actions choose Verify and publish, Run workflow, main. Inspect evidence before promotion. Copy the exact scripts/deploy.sh command from the run summary and run from the repository root on the operator machine. Use one operator at a time. The script checks the registry against Terraform state and creates a temporary kubeconfig. It applies the namespace, network policy, service account, service and disruption budget, then deploys the image by SHA-256 digest. It checks the rollout and one forwarded service endpoint. Rollback covers the Deployment only. Review platform changes separately.
 
 For routine inspection use a dedicated kubeconfig:
@@ -48,10 +50,12 @@ scripts/smoke.sh http://localhost:18080
 
 ## 4. Observe the service
 
+Mirror chart images including hooks and sidecars into private ECR first. Prepare a values file with those image overrides and disable external dashboard downloads. Review rendered image references with helm template before installing. Configure internal alert delivery or an approved private relay.
+
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
-helm upgrade --install monitor prometheus-community/kube-prometheus-stack -n monitoring --create-namespace --wait
+helm upgrade --install monitor prometheus-community/kube-prometheus-stack -n monitoring --create-namespace -f "$HOME/monitor-private-values.yaml" --wait
 kubectl apply -f observability/prometheus.yaml
 kubectl -n monitoring port-forward svc/monitor-grafana 3000:80
 ```
@@ -61,6 +65,6 @@ Access Grafana locally with the chart's generated admin credential. In Explore s
 ## 5. Recover and clean up
 
 - **OIDC denied** — check the exact subject format, main ref, provider audience and role ARN. Never print tokens.
-- **ImagePullBackOff** — compare the digest with ECR, node pull permissions and NAT reachability.
+- **ImagePullBackOff** — compare the digest with ECR, node pull permissions and private endpoint reachability.
 - **Readiness failure** — inspect `kubectl -n budget describe deployment budget`, pod events and logs. Check `kubectl -n budget rollout history deployment/budget` before any manual undo. If the first deployment failed, repair the cause and rerun.
 - **Cleanup** — confirm the sandbox identity and context. Remove the monitoring resources and Helm release, then the application deployment and platform resources. Review ECR retention needs. Terraform intentionally refuses to remove a nonempty repository. Preserve required images and remove only disposable sandbox images before running `terraform -chdir=infra plan -destroy` and, after review, `terraform -chdir=infra destroy`. Verify billing resources and any retained volumes or logs. Leave shared OIDC infrastructure intact.
