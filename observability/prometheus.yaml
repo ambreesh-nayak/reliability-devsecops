@@ -1,0 +1,31 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: budget
+  namespace: monitoring
+  labels: {release: monitor}
+spec:
+  namespaceSelector:
+    matchNames: [budget]
+  selector:
+    matchLabels: {app: budget}
+  endpoints:
+    - port: http
+      interval: 15s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: budget
+  namespace: monitoring
+  labels: {release: monitor}
+spec:
+  groups:
+    - name: budget
+      rules:
+        - alert: BudgetUnavailable
+          expr: (sum(up{namespace="budget",service="budget"}) < 1) or absent(up{namespace="budget",service="budget"})
+          for: 3m
+          labels: {severity: critical}
+          annotations:
+            summary: No healthy budget targets. Inspect endpoints and network policy.

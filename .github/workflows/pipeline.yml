@@ -1,0 +1,91 @@
+name: Verify and publish
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Unit, HTTP and deployment tests
+        run: |
+          npm ci --ignore-scripts
+          npm test
+          bash test/rollout.sh
+      - name: Git history secret detection
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo zricethezav/gitleaks:v8.24.2 git --redact .
+      - name: Static analysis
+        run: docker run --rm -v "$PWD:/src:ro" -w /src semgrep/semgrep:latest semgrep scan --config p/javascript --metrics=off --error src
+      - name: Terraform validation
+        run: |
+          tf() { docker run --rm -v "$PWD/infra:/infra" -w /infra hashicorp/terraform:1.12.2 "$@"; }
+          tf init -backend=false -input=false
+          tf validate
+      - name: Infrastructure and dependency checks
+        run: |
+          docker run --rm -v "$PWD:/repo:ro" aquasec/trivy:latest fs --skip-dirs /repo/infra/.terraform --scanners vuln,misconfig --severity HIGH,CRITICAL --exit-code 1 /repo
+      - name: Build, smoke test and inspect the same image
+        run: |
+          mkdir reports
+          docker build --pull -t budget:ci .
+          docker run --name budget-test -d --read-only --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1:8080:8080 budget:ci
+          trap 'docker rm -f budget-test' EXIT
+          scripts/smoke.sh
+          docker save budget:ci -o image.tar
+          scan() { docker run --rm -v "$PWD:/work:ro" aquasec/trivy:latest image --input /work/image.tar "$@"; }
+          scan --format cyclonedx > reports/sbom.json
+          scan --severity HIGH,CRITICAL --exit-code 1 --format json > reports/vulnerabilities.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: evidence
+          path: reports/
+          retention-days: 7
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        with:
+          name: scanned-image
+          path: image.tar
+          retention-days: 1
+          if-no-files-found: error
+  publish:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: scanned-image
+      - uses: aws-actions/configure-aws-credentials@b47578312673ae6fa5b5096b330d9fbac3d116df
+        with:
+          role-to-assume: ${{ vars.PUBLISH_ROLE }}
+          aws-region: ap-south-1
+      - name: Push immutable tag and record deployment reference
+        env:
+          REPO: ${{ vars.ECR_REPOSITORY }}
+        run: |
+          set -euo pipefail
+          [[ "$REPO" =~ ^[0-9]{12}\.dkr\.ecr\.ap-south-1\.amazonaws\.com/budget-api$ ]]
+          docker load -i image.tar
+          aws ecr get-login-password | docker login -u AWS --password-stdin "${REPO%/*}"
+          tag="$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          docker tag budget:ci "$REPO:$tag"
+          docker push "$REPO:$tag"
+          digest=$(aws ecr describe-images --repository-name budget-api --image-ids imageTag="$tag" --query 'imageDetails[0].imageDigest' --output text)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "Deploy with \`scripts/deploy.sh $REPO@$digest\`" >> "$GITHUB_STEP_SUMMARY"
