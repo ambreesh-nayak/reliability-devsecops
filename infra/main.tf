@@ -43,7 +43,7 @@ module "network" {
 
 module "eks" {
   source                                   = "terraform-aws-modules/eks/aws"
-  version                                  = "21.24.2"
+  version                                  = "21.30.2"
   name                                     = "budget"
   kubernetes_version                       = "1.35"
   vpc_id                                   = module.network.vpc_id
