@@ -30,7 +30,7 @@ provider "aws" {
 
 module "network" {
   source          = "terraform-aws-modules/vpc/aws"
-  version         = "6.0.1"
+  version         = "6.9.0"
   name            = "budget"
   cidr            = "10.42.0.0/16"
   azs             = ["ap-south-1a", "ap-south-1b"]
