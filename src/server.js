@@ -1,7 +1,9 @@
 import { createServer } from 'node:http';
 import { budget } from './budget.js';
 
-export function makeServer() {
+import { handleSnapshotRoute } from './snapshot-route.js';
+
+export function makeServer({snapshotStoreUrl} = {}) {
   const counts = new Map();
   let draining = false;
   const server = createServer({requestTimeout: 10000, headersTimeout: 5000}, async (req, res) => {
@@ -19,6 +21,7 @@ export function makeServer() {
       for (const [code, n] of counts) lines.push('budget_http_requests_total{code="' + code + '"} ' + n);
       return reply(200, lines.join('\n') + '\n', 'text/plain; version=0.0.4');
     }
+    if (req.url === '/v1/snapshots' && snapshotStoreUrl) return handleSnapshotRoute(req, reply, snapshotStoreUrl);
     if (req.url !== '/v1/budget') return reply(404, {error:'unknown route'});
     if (req.method !== 'POST') {
       res.setHeader('Allow', 'POST');
@@ -45,7 +48,7 @@ export function makeServer() {
 }
 
 if (import.meta.main) {
-  const server = makeServer();
+  const server = makeServer({snapshotStoreUrl: process.env.SNAPSHOT_STORE_URL});
   server.listen(8080, '0.0.0.0', () => console.log('Listening on 8080'));
   process.once('SIGTERM', () => {
     server.drain();

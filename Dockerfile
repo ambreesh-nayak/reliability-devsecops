@@ -2,7 +2,7 @@ FROM node:24-alpine
 # Only the Node runtime is needed. Exclude npm and its transitive dependencies.
 RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /app
-COPY --chown=node:node src/ ./src/
+COPY --chown=node:node src/server.js src/budget.js src/snapshot-route.js ./src/
 ENV NODE_ENV=production
 USER node
 EXPOSE 8080

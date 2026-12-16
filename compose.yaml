@@ -1,0 +1,50 @@
+services:
+  dashboard:
+    build:
+      context: .
+      dockerfile: lab/Dockerfile
+    command: ["node", "src/dashboard.js"]
+    environment:
+      BUDGET_API_URL: http://api:8080
+    ports:
+      - "127.0.0.1:8082:8082"
+    networks: [presentation]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8082/').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 15s
+      timeout: 4s
+  api:
+    build:
+      context: .
+    environment:
+      SNAPSHOT_STORE_URL: http://store:8081
+    networks: [presentation, data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  store:
+    build:
+      context: .
+      dockerfile: lab/Dockerfile
+    command: ["node", "src/snapshots.js"]
+    environment:
+      SNAPSHOT_DB_PATH: /data/snapshots.sqlite
+    volumes:
+      - snapshots:/data
+    networks: [data]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8081/readyz').then(r => process.exit(r.ok ? 0 : 1))"]
+      interval: 15s
+      timeout: 4s
+networks:
+  presentation: {}
+  data:
+    internal: true
+volumes:
+  snapshots: {}

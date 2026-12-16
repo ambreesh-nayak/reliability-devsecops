@@ -1,6 +1,6 @@
 # Reliability API • DevSecOps on AWS
 
-An SRE can use this stateless API to check a request-based service level objective (SLO) before a release. Given a measurement window with 10,000 requests, seven failures and a 99.9% target, the service reports **three failures remaining**. A negative result measures overspend. It never stores the request data.
+An SRE can use this stateless API to check a request-based service level objective (SLO) before a release. Given a measurement window with 10,000 requests, seven failures and a 99.9% target, the service reports **three failures remaining**. A negative result measures overspend. The default API never stores request data. An opt-in local lab adds a dashboard and an explicit “Calculate and save” path for synthetic snapshots.
 
 ## Try it in two minutes
 
@@ -28,6 +28,23 @@ Expect remaining = -1 and meetsTarget = false. The POST body must be JSON up to 
 docker build -t budget:local .
 docker run --rm --read-only --cap-drop ALL -p 127.0.0.1:8080:8080 budget:local
 ```
+
+## Local three-tier lab
+
+1. **Presentation:** a browser dashboard served by a dedicated HTTP process. It exposes only two same-origin API routes and listens on loopback port 8082.
+2. **Application:** the existing Node.js API validates counts, calculates the error budget and forwards explicit saves. The original budget route stays stateless.
+3. **Data:** a separate internal-only SQLite service stores the latest 200 synthetic snapshots in a named Docker volume. The dashboard cannot connect to that service directly.
+
+```bash
+docker compose up --build --wait
+# Open http://127.0.0.1:8082 and click Calculate and save.
+docker compose down
+# docker compose down --volumes  # permanently deletes this lab's snapshots
+```
+
+Restart the stack to verify the saved window still appears. Use only synthetic aggregate counts; the local-only dashboard does not implement user accounts or TLS. The EKS deployment remains the stateless API only; do not expose the lab profile or use SQLite as a shared multi-instance production database.
+
+The new integration test exercises separate HTTP tiers and checks that a saved result survives a storage service restart. It also verifies same-origin writes, validation, fail-closed persistence, and no save on the calculation-only path.
 
 ## Delivery architecture
 
