@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SLO Budget Lab</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<main>
+  <header><p>Reliability DevSecOps</p><h1>SLO error budget</h1><p>Calculate a test window or save it in the local lab history. Use synthetic counts only.</p></header>
+  <form>
+    <label>Total requests <input name="total" type="number" min="1" max="10000000000" value="10000" required></label>
+    <label>Failed requests <input name="failed" type="number" min="0" max="10000000000" value="7" required></label>
+    <label>Target, basis points <input name="targetBps" type="number" min="1" max="10000" value="9990" required></label>
+    <p>9,990 basis points means 99.9%.</p>
+    <button type="submit" value="calculate">Calculate</button>
+    <button type="submit" value="save">Calculate and save</button>
+  </form>
+  <p id="result" role="status"></p>
+  <section aria-labelledby="history-label">
+    <h2 id="history-label">Saved test windows</h2>
+    <button id="refresh" type="button">Refresh history</button>
+    <p id="history-status" role="status"></p>
+    <ol id="history"></ol>
+  </section>
+</main>
+</body>
+</html>

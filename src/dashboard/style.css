@@ -1,0 +1,12 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: #0b1321; color: #e6eef9; font: 1rem/1.55 system-ui, sans-serif; }
+main { width: min(100% - 2rem, 45rem); margin: 3rem auto; }
+header, form, section { padding: 1.25rem; margin-block-end: 1rem; border-radius: .75rem; background: #192437; }
+h1, h2 { margin: 0; }
+label { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; margin: .75rem 0; }
+input, button { font: inherit; padding: .4rem .65rem; border: 1px solid #75849c; border-radius: .35rem; }
+input { max-width: 100%; }
+button { cursor: pointer; margin: .25rem .2rem .25rem 0; }
+button:disabled { cursor: wait; }
+button[value=save] { background: #9eeaca; color: #152a22; }
+#result { font-weight: 650; }
